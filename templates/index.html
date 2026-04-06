@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AdaptiveML — Hadoop + AI + Docker Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #080c10;
+    --surface: #0d1117;
+    --border: #1e2d3d;
+    --green: #00ff88;
+    --green-dim: #00cc6a;
+    --yellow: #ffd600;
+    --red: #ff3b3b;
+    --blue: #4da6ff;
+    --text: #c9d1d9;
+    --text-dim: #556777;
+    --mono: 'Share Tech Mono', monospace;
+    --display: 'Rajdhani', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--display);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,255,136,0.015) 2px, rgba(0,255,136,0.015) 4px);
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* Header */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 16px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    border: 2px solid var(--green);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    box-shadow: 0 0 12px rgba(0,255,136,0.3);
+    animation: pulse-border 2s infinite;
+  }
+
+  @keyframes pulse-border {
+    0%,100% { box-shadow: 0 0 8px rgba(0,255,136,0.3); }
+    50% { box-shadow: 0 0 20px rgba(0,255,136,0.6); }
+  }
+
+  .logo h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--green);
+    text-transform: uppercase;
+  }
+
+  .logo small {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 3px;
+    background: rgba(0,255,136,0.1);
+    border: 1px solid var(--green);
+    color: var(--green);
+  }
+
+  #clock {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+
+  /* Main layout */
+  main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 24px 32px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+  }
+
+  .card-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .card-title::before {
+    content: '';
+    width: 6px; height: 6px;
+    background: var(--green);
+    border-radius: 50%;
+    box-shadow: 0 0 6px var(--green);
+  }
+
+  /* Metric gauges */
+  .metrics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .metric-card {
+    background: rgba(0,255,136,0.03);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .metric-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  .metric-value {
+    font-family: var(--mono);
+    font-size: 32px;
+    font-weight: 400;
+    line-height: 1;
+    transition: color 0.5s;
+    color: var(--green);
+  }
+
+  .metric-value.warn { color: var(--yellow); }
+  .metric-value.danger { color: var(--red); animation: blink 0.5s infinite; }
+  .metric-value.na { color: var(--text-dim); font-size: 20px; }
+
+  @keyframes blink {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .metric-unit {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-left: 4px;
+  }
+
+  .bar-track {
+    margin-top: 10px;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--green);
+    transition: width 0.8s ease, background 0.5s;
+    box-shadow: 0 0 6px currentColor;
+  }
+
+  /* Upload section */
+  .upload-section {
+    grid-column: 1 / -1;
+  }
+
+  .upload-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 6px;
+    padding: 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    position: relative;
+  }
+
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color: var(--green);
+    background: rgba(0,255,136,0.05);
+  }
+
+  .upload-zone.uploaded {
+    border-color: var(--green);
+    border-style: solid;
+    background: rgba(0,255,136,0.05);
+  }
+
+  .upload-zone input {
+    position: absolute; inset: 0;
+    opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+
+  .upload-icon { font-size: 28px; margin-bottom: 8px; }
+
+  .upload-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: 1px;
+  }
+
+  .upload-sub {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+
+  .upload-status {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--green);
+    margin-top: 8px;
+    min-height: 16px;
+  }
+
+  /* Control buttons */
+  .controls {
+    display: flex;
+    gap: 12px;
+    margin-top: 16px;
+    align-items: center;
+  }
+
+  .btn {
+    font-family: var(--display);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    padding: 12px 28px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-start {
+    background: var(--green);
+    color: #080c10;
+  }
+
+  .btn-start:hover {
+    background: #00ffaa;
+    box-shadow: 0 0 20px rgba(0,255,136,0.5);
+  }
+
+  .btn-start:disabled {
+    background: var(--text-dim);
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .btn-stop {
+    background: transparent;
+    color: var(--red);
+    border: 1px solid var(--red);
+  }
+
+  .btn-stop:hover {
+    background: rgba(255,59,59,0.1);
+  }
+
+  .btn-download {
+    background: var(--blue);
+    color: #080c10;
+    display: none;
+    text-decoration: none;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .btn-download:hover {
+    background: #7ac4ff;
+    box-shadow: 0 0 20px rgba(77,166,255,0.5);
+  }
+
+  #download-wrapper { display: none; }
+
+  /* Status bar */
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: rgba(0,0,0,0.3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 12px;
+    margin-top: 12px;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    flex-shrink: 0;
+  }
+
+  .status-dot.idle { background: var(--text-dim); }
+  .status-dot.running { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse-green 1s infinite; }
+  .status-dot.paused { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); animation: pulse-yellow 0.8s infinite; }
+  .status-dot.done { background: var(--blue); box-shadow: 0 0 8px var(--blue); }
+
+  @keyframes pulse-green { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  @keyframes pulse-yellow { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  #status-text { color: var(--text); }
+  #pause-count { color: var(--yellow); }
+  #elapsed-time { color: var(--text-dim); margin-left: auto; }
+
+  /* Console log */
+  .console {
+    grid-column: 1 / -1;
+  }
+
+  #log-output {
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.7;
+    height: 240px;
+    overflow-y: auto;
+    background: #050809;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 16px;
+  }
+
+  #log-output::-webkit-scrollbar { width: 4px; }
+  #log-output::-webkit-scrollbar-track { background: transparent; }
+  #log-output::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .log-line {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 2px;
+  }
+
+  .log-time { color: var(--text-dim); flex-shrink: 0; }
+
+  .log-msg { color: var(--text); word-break: break-word; }
+  .log-msg.pause { color: var(--red); }
+  .log-msg.resume { color: var(--green); }
+  .log-msg.done { color: var(--blue); font-weight: bold; }
+  .log-msg.start { color: var(--green); }
+
+  .log-empty {
+    color: var(--text-dim);
+    text-align: center;
+    padding: 20px;
+    font-style: italic;
+  }
+
+  /* Project badges */
+  .tag-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+
+  .tech-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 3px 8px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+  }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; padding: 16px; }
+    .upload-grid { grid-template-columns: 1fr; }
+    .upload-section { grid-column: 1; }
+    .console { grid-column: 1; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">⚡</div>
+    <div>
+      <h1>AdaptiveML</h1>
+      <small>HADOOP + AI + DOCKER — ADAPTIVE TRAINING SYSTEM</small>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="badge">v1.0 MVP</span>
+    <span id="clock">--:--:--</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- METRICS -->
+  <div class="card" style="grid-column: 1/-1;">
+    <div class="card-title">System Monitor — Live Metrics</div>
+    <div class="metrics-grid">
+
+      <div class="metric-card">
+        <div class="metric-label">CPU Usage</div>
+        <div><span class="metric-value" id="cpu-val">—</span><span class="metric-unit">%</span></div>
+        <div class="bar-track"><div class="bar-fill" id="cpu-bar" style="width:0%"></div></div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">RAM Usage</div>
+        <div><span class="metric-value" id="ram-val">—</span><span class="metric-unit">%</span></div>
+        <div class="bar-track"><div class="bar-fill" id="ram-bar" style="width:0%"></div></div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">Temperature</div>
+        <div><span class="metric-value" id="temp-val">—</span><span class="metric-unit" id="temp-unit">°C</span></div>
+        <div class="bar-track"><div class="bar-fill" id="temp-bar" style="width:0%; background: var(--yellow)"></div></div>
+      </div>
+
+      <div class="metric-card">
+        <div class="metric-label">Fan Speed</div>
+        <div><span class="metric-value" id="fan-val">—</span><span class="metric-unit" id="fan-unit">RPM</span></div>
+        <div class="bar-track"><div class="bar-fill" id="fan-bar" style="width:0%; background: var(--blue)"></div></div>
+      </div>
+
+    </div>
+
+    <!-- Status bar -->
+    <div class="status-bar">
+      <div class="status-dot idle" id="status-dot"></div>
+      <span id="status-text">IDLE — Upload dataset and script to begin</span>
+      <span id="pause-count"></span>
+      <span id="elapsed-time"></span>
+    </div>
+  </div>
+
+  <!-- UPLOAD -->
+  <div class="card upload-section">
+    <div class="card-title">Data &amp; Script Upload</div>
+    <div class="upload-grid">
+
+      <div class="upload-zone" id="dataset-zone">
+        <input type="file" accept=".csv" id="dataset-input" onchange="uploadFile(this,'dataset')"/>
+        <div class="upload-icon">🗃️</div>
+        <div class="upload-title">ML Dataset</div>
+        <div class="upload-sub">Drop CSV file here</div>
+        <div class="upload-status" id="dataset-status"></div>
+      </div>
+
+      <div class="upload-zone" id="script-zone">
+        <input type="file" accept=".py" id="script-input" onchange="uploadFile(this,'script')"/>
+        <div class="upload-icon">🐍</div>
+        <div class="upload-title">Training Script</div>
+        <div class="upload-sub">Drop .py file here</div>
+        <div class="upload-status" id="script-status"></div>
+      </div>
+
+    </div>
+
+    <div class="controls">
+      <button class="btn btn-start" id="start-btn" onclick="startTraining()" disabled>▶ Start Training</button>
+      <button class="btn btn-stop" id="stop-btn" onclick="stopTraining()" style="display:none">■ Stop</button>
+      <span id="download-wrapper">
+        <a class="btn btn-download" href="/download" id="download-btn">⬇ Download Model</a>
+      </span>
+    </div>
+
+    <div class="tag-row">
+      <span class="tech-tag">🐘 Hadoop-Ready Architecture</span>
+      <span class="tech-tag">🤖 Adaptive AI Controller</span>
+      <span class="tech-tag">🐳 Docker Deployed</span>
+      <span class="tech-tag">⚙️ Auto Pause/Resume @90%</span>
+      <span class="tech-tag">🔄 Checkpoint Recovery</span>
+    </div>
+  </div>
+
+  <!-- CONSOLE -->
+  <div class="card console">
+    <div class="card-title">Training Console — Live Output</div>
+    <div id="log-output">
+      <div class="log-empty">[ Waiting for training to start... ]</div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  let datasetReady = false, scriptReady = false;
+  let lastLogCount = 0;
+
+  // Clock
+  setInterval(() => {
+    document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB');
+  }, 1000);
+
+  // Upload file
+  async function uploadFile(input, type) {
+    const file = input.files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('file', file);
+    const statusEl = document.getElementById(type + '-status');
+    const zoneEl = document.getElementById(type + '-zone');
+    statusEl.textContent = '⏳ Uploading...';
+    try {
+      const res = await fetch('/upload/' + type, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (data.ok) {
+        statusEl.textContent = `✓ ${file.name}`;
+        zoneEl.classList.add('uploaded');
+        if (type === 'dataset') datasetReady = true;
+        else scriptReady = true;
+        checkReady();
+      } else {
+        statusEl.textContent = '✗ Error: ' + data.error;
+      }
+    } catch (e) {
+      statusEl.textContent = '✗ Upload failed';
+    }
+  }
+
+  function checkReady() {
+    document.getElementById('start-btn').disabled = !(datasetReady && scriptReady);
+  }
+
+  async function startTraining() {
+    const res = await fetch('/start-training', { method: 'POST' });
+    const data = await res.json();
+    if (!data.ok) { alert(data.error); return; }
+    document.getElementById('start-btn').disabled = true;
+    document.getElementById('stop-btn').style.display = 'inline-block';
+    document.getElementById('download-wrapper').style.display = 'none';
+  }
+
+  async function stopTraining() {
+    await fetch('/stop-training', { method: 'POST' });
+    document.getElementById('stop-btn').style.display = 'none';
+    document.getElementById('start-btn').disabled = false;
+  }
+
+  // SSE stream
+  const es = new EventSource('/stream');
+  es.onmessage = function(e) {
+    const d = JSON.parse(e.data);
+    updateMetrics(d.metrics);
+    updateState(d.state);
+  };
+
+  function updateMetrics(m) {
+    setMetric('cpu', m.cpu, '%', 100);
+    setMetric('ram', m.ram, '%', 100);
+
+    if (m.temperature !== null && m.temperature !== undefined) {
+      setMetric('temp', m.temperature, '°C', 100);
+      document.getElementById('temp-unit').textContent = '°C';
+    } else {
+      document.getElementById('temp-val').textContent = 'N/A';
+      document.getElementById('temp-val').className = 'metric-value na';
+      document.getElementById('temp-unit').textContent = '';
+      document.getElementById('temp-bar').style.width = '0%';
+    }
+
+    if (m.fan !== null && m.fan !== undefined) {
+      document.getElementById('fan-val').textContent = m.fan;
+      document.getElementById('fan-val').className = 'metric-value';
+      document.getElementById('fan-unit').textContent = ' RPM';
+      const pct = Math.min(100, (m.fan / 5000) * 100);
+      document.getElementById('fan-bar').style.width = pct + '%';
+    } else {
+      document.getElementById('fan-val').textContent = 'N/A';
+      document.getElementById('fan-val').className = 'metric-value na';
+      document.getElementById('fan-unit').textContent = '';
+      document.getElementById('fan-bar').style.width = '0%';
+    }
+  }
+
+  function setMetric(id, val, unit, max) {
+    const el = document.getElementById(id + '-val');
+    const bar = document.getElementById(id + '-bar');
+    el.textContent = val;
+    const pct = Math.min(100, (val / max) * 100);
+    bar.style.width = pct + '%';
+    if (val >= 90) {
+      el.className = 'metric-value danger';
+      bar.style.background = 'var(--red)';
+    } else if (val >= 70) {
+      el.className = 'metric-value warn';
+      bar.style.background = 'var(--yellow)';
+    } else {
+      el.className = 'metric-value';
+      bar.style.background = 'var(--green)';
+    }
+  }
+
+  function updateState(state) {
+    const dot = document.getElementById('status-dot');
+    const txt = document.getElementById('status-text');
+    const pc = document.getElementById('pause-count');
+    const et = document.getElementById('elapsed-time');
+
+    if (state.done) {
+      dot.className = 'status-dot done';
+      txt.textContent = '✅ TRAINING COMPLETE';
+      pc.textContent = `${state.pause_count} pause(s)`;
+      document.getElementById('stop-btn').style.display = 'none';
+      document.getElementById('download-wrapper').style.display = 'inline';
+    } else if (state.paused) {
+      dot.className = 'status-dot paused';
+      txt.textContent = '⚠️ PAUSED — Cooling down system...';
+      pc.textContent = `Pause #${state.pause_count}`;
+    } else if (state.running) {
+      dot.className = 'status-dot running';
+      txt.textContent = '▶ TRAINING IN PROGRESS — Adaptive monitor active';
+      pc.textContent = state.pause_count > 0 ? `${state.pause_count} pause(s)` : '';
+    } else {
+      dot.className = 'status-dot idle';
+      txt.textContent = 'IDLE';
+      pc.textContent = '';
+    }
+
+    if (state.elapsed > 0) {
+      const m = Math.floor(state.elapsed / 60);
+      const s = Math.floor(state.elapsed % 60);
+      et.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')} elapsed`;
+    }
+
+    // Logs
+    if (state.logs.length !== lastLogCount) {
+      lastLogCount = state.logs.length;
+      const out = document.getElementById('log-output');
+      out.innerHTML = '';
+      state.logs.forEach(l => {
+        const line = document.createElement('div');
+        line.className = 'log-line';
+        let cls = '';
+        if (l.msg.includes('PAUSED') || l.msg.includes('⛔')) cls = 'pause';
+        else if (l.msg.includes('RESUMED') || l.msg.includes('▶️')) cls = 'resume';
+        else if (l.msg.includes('COMPLETE') || l.msg.includes('🎉')) cls = 'done';
+        else if (l.msg.includes('started') || l.msg.includes('🚀')) cls = 'start';
+        line.innerHTML = `<span class="log-time">${l.time}</span><span class="log-msg ${cls}">${escHtml(l.msg)}</span>`;
+        out.appendChild(line);
+      });
+      out.scrollTop = out.scrollHeight;
+    }
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+</script>
+</body>
+</html>

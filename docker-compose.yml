@@ -1,0 +1,57 @@
+version: "3.9"
+
+services:
+
+  # ── Hadoop NameNode ─────────────────────────────────────
+  namenode:
+    image: apache/hadoop:3
+    container_name: hadoop-namenode
+    hostname: namenode
+    command: ["hdfs", "namenode"]
+    ports:
+      - "9870:9870"    # Hadoop Web UI + WebHDFS REST API
+      - "8020:8020"    # HDFS RPC port
+    environment:
+      ENSURE_NAMENODE_DIR: "/tmp/hadoop-root/dfs/name"
+    env_file:
+      - hadoop.env
+    networks:
+      - adaptiveml-net
+
+  # ── Hadoop DataNode ─────────────────────────────────────
+  datanode:
+    image: apache/hadoop:3
+    container_name: hadoop-datanode
+    command: ["hdfs", "datanode"]
+    env_file:
+      - hadoop.env
+    networks:
+      - adaptiveml-net
+    depends_on:
+      - namenode
+
+  # ── AdaptiveML App ──────────────────────────────────────
+  adaptiveml:
+    build: .
+    container_name: adaptiveml-monitor
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./outputs:/app/outputs
+    pid: host
+    privileged: true
+    restart: unless-stopped
+    depends_on:
+      - namenode
+      - datanode
+    networks:
+      - adaptiveml-net
+    environment:
+      - PYTHONUNBUFFERED=1
+      - HDFS_URL=http://namenode:9870
+      - HDFS_DATA_DIR=/adaptiveml/data
+
+networks:
+  adaptiveml-net:
+    driver: bridge
